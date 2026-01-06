@@ -1,0 +1,37 @@
+# .ebignore - Exclude from AWS Elastic Beanstalk deployment
+# These files stay in your project but won't be deployed to AWS
+
+# Dependencies
+node_modules/
+
+# Environment & Config
+.env
+.env.local
+.env.example
+.ebignore
+.gitignore
+
+# Logs
+*.log
+npm-debug.log*
+
+# Version Control
+.git/
+
+# Documentation (keep locally, don't deploy)
+*.md
+
+# Test & Debug Scripts (keep locally, don't deploy)
+test-*.js
+check-database.js
+
+# OS Files
+.DS_Store
+Thumbs.db
+
+# Editor Files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

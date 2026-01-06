@@ -59,12 +59,53 @@ export const signup = async (req, res) => {
       })
     }
 
-    // Validate student has college name
-    if (role === 'student' && !collegeName) {
+    // Normalize role: handle various input formats
+    let normalizedRole = role
+    if (typeof role === 'string') {
+      // Remove spaces and convert to handle "Hostel Admin" -> "hostelAdmin"
+      const cleanedRole = role.replace(/\s+/g, '').toLowerCase()
+      
+      if (cleanedRole === 'student') {
+        normalizedRole = 'student'
+      } else if (cleanedRole === 'broker') {
+        normalizedRole = 'broker'
+      } else if (cleanedRole === 'hosteladmin') {
+        normalizedRole = 'hostelAdmin' // Convert to camelCase
+      } else if (role === 'hostelAdmin') {
+        // Already in correct format
+        normalizedRole = 'hostelAdmin'
+      } else {
+        // Try original value if it matches valid roles
+        if (role === 'student' || role === 'broker' || role === 'hostelAdmin') {
+          normalizedRole = role
+        }
+      }
+    }
+
+    console.log('🔍 Role normalization:', { original: role, type: typeof role, normalized: normalizedRole })
+
+    // Validate role
+    const validRoles = ['student', 'broker', 'hostelAdmin']
+    if (!validRoles.includes(normalizedRole)) {
+      console.error('❌ Invalid role:', { received: role, normalized: normalizedRole, validRoles })
+      return res.status(400).json({
+        success: false,
+        message: `Role must be student, broker, or hostelAdmin. Received: "${role}" (normalized: "${normalizedRole}")`
+      })
+    }
+
+    // Validate student has college name (only for students)
+    if (normalizedRole === 'student' && !collegeName) {
       return res.status(400).json({
         success: false,
         message: 'College name is required for students'
       })
+    }
+    
+    // Hostel Admin and Broker don't need college name
+    if ((normalizedRole === 'hostelAdmin' || normalizedRole === 'broker') && collegeName) {
+      // Remove collegeName if provided for non-students (optional cleanup)
+      // This is fine, we just won't use it
     }
 
     // Prepare user data
@@ -84,12 +125,26 @@ export const signup = async (req, res) => {
       password, // Will be hashed automatically by pre-save hook
       phoneNumber: cleanPhoneNumber,
       city: city.trim(),
-      role: role.toLowerCase()
+      role: normalizedRole
     }
 
-    // Only add collegeName if role is student
-    if (role === 'student' && collegeName) {
+    // Only add collegeName and collegeLocation if role is student
+    if (normalizedRole === 'student' && collegeName) {
       userData.collegeName = collegeName.trim()
+      
+      // Add college location if provided (from geocoded address or map)
+      if (req.body.collegeLocation) {
+        userData.collegeLocation = {}
+        if (req.body.collegeLocation.coordinates) {
+          userData.collegeLocation.coordinates = {
+            lat: parseFloat(req.body.collegeLocation.coordinates.lat),
+            lng: parseFloat(req.body.collegeLocation.coordinates.lng)
+          }
+        }
+        if (req.body.collegeLocation.address) {
+          userData.collegeLocation.address = req.body.collegeLocation.address.trim()
+        }
+      }
     }
 
     // Create user (password will be hashed automatically by pre-save hook)
@@ -120,6 +175,7 @@ export const signup = async (req, res) => {
         role: user.role,
         city: user.city,
         collegeName: user.collegeName,
+        collegeLocation: user.collegeLocation,
         phoneNumber: user.phoneNumber
       }
     })
@@ -219,6 +275,7 @@ export const login = async (req, res) => {
         role: user.role,
         city: user.city,
         collegeName: user.collegeName,
+        collegeLocation: user.collegeLocation,
         phoneNumber: user.phoneNumber
       }
     })
@@ -259,6 +316,7 @@ export const getMe = async (req, res) => {
         role: user.role,
         city: user.city,
         collegeName: user.collegeName,
+        collegeLocation: user.collegeLocation,
         phoneNumber: user.phoneNumber
       }
     })

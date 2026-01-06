@@ -35,7 +35,7 @@ export const apiRequest = async (endpoint, options = {}) => {
   const config = {
     headers: {
       'Content-Type': 'application/json',
-      ...(token && { Authorization: `Bearer ${token}` }),
+      ...(token && { Authorization: `Bearer ${token.trim()}` }),
       ...options.headers
     },
     ...options

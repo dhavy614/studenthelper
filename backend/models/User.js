@@ -68,6 +68,34 @@ const userSchema = new mongoose.Schema({
       },
       message: 'College name is required for students'
     }
+  },
+  
+  // College location (for students) - for distance calculation
+  collegeLocation: {
+    coordinates: {
+      lat: { type: Number },
+      lng: { type: Number }
+    },
+    address: {
+      type: String,
+      trim: true
+    }
+  },
+  
+  // Working address (for working professionals)
+  workingAddress: {
+    type: String,
+    trim: true
+  },
+  workingLocation: {
+    coordinates: {
+      lat: { type: Number },
+      lng: { type: Number }
+    },
+    address: {
+      type: String,
+      trim: true
+    }
   }
 }, {
   timestamps: true // Adds createdAt and updatedAt automatically

@@ -109,12 +109,26 @@ const StudentDashboard = () => {
           <p className="text-gray-600 mb-4">
             Buy and sell books, electronics, and other items with fellow students.
           </p>
-          <Link
-            to="/student/marketplace"
-            className="inline-block bg-primary-600 text-white px-6 py-2 rounded-lg hover:bg-primary-700 transition"
-          >
-            Visit Marketplace
-          </Link>
+          <div className="flex space-x-3">
+            <Link
+              to="/student/marketplace"
+              className="inline-block bg-primary-600 text-white px-6 py-2 rounded-lg hover:bg-primary-700 transition"
+            >
+              Visit Marketplace
+            </Link>
+            <Link
+              to="/student/add-item"
+              className="inline-block bg-green-600 text-white px-6 py-2 rounded-lg hover:bg-green-700 transition"
+            >
+              Add Item
+            </Link>
+            <Link
+              to="/student/my-items"
+              className="inline-block bg-gray-600 text-white px-6 py-2 rounded-lg hover:bg-gray-700 transition"
+            >
+              My Items
+            </Link>
+          </div>
         </motion.div>
       </div>
     </div>

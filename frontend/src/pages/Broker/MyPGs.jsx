@@ -13,8 +13,10 @@ const MyPGs = () => {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetchMyPGs()
-  }, [])
+    if (user) {
+      fetchMyPGs()
+    }
+  }, [user])
 
   const fetchMyPGs = async () => {
     try {
@@ -27,57 +29,60 @@ const MyPGs = () => {
         return
       }
 
-      const response = await fetch(`${API_BASE_URL}/pg/my-pgs`, {
+      if (!user || user.role !== 'broker') {
+        toast.error('Access denied. Only brokers can view their PGs.')
+        navigate('/login')
+        return
+      }
+
+      const response = await fetch(`${API_BASE_URL}/pg/broker/my-pgs`, {
         headers: {
-          'Authorization': `Bearer ${token}`
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
         }
       })
 
-      const result = await response.json()
+      // Check if response is ok
+      if (!response.ok) {
+        const errorText = await response.text()
+        console.error('HTTP Error:', response.status, errorText)
+        throw new Error(errorText || `HTTP ${response.status}: ${response.statusText}`)
+      }
 
-      if (result.success) {
-        // Map backend data to frontend format
-        const mappedPGs = (result.pgs || []).map(pg => ({
-          _id: pg._id || pg.id,
-          id: pg._id || pg.id,
-          title: pg.title,
-          location: pg.location,
-          city: pg.city,
-          price: pg.price,
-          bedrooms: pg.bedrooms,
-          bathrooms: pg.bathrooms,
-          sharingType: pg.sharingType,
-          ac: pg.ac,
-          furnished: pg.furnished,
-          ownerOnFirstFloor: pg.ownerOnFirstFloor,
-          foodAvailable: pg.foodAvailable,
-          parking: pg.parking,
-          images: pg.images || [],
-          videos: pg.videos || [],
-          status: pg.status || 'available',
-          createdAt: pg.createdAt,
-          soldDate: pg.soldDate,
-          rentalPeriod: pg.rentalPeriod,
-          rentalStartDate: pg.rentalStartDate,
-          rentalEndDate: pg.rentalEndDate,
-          ...pg // Include all other fields
-        }))
+      const result = await response.json()
+      console.log('API Response:', result) // Debug log
+
+      // Spring Boot returns array directly
+      if (Array.isArray(result)) {
+        setPgs(result)
         
-        setPgs(mappedPGs)
         if (location.state?.showSuccess) {
           toast.success('PG created successfully!')
+          // Clear state after showing message
+          navigate(location.pathname, { replace: true, state: {} })
+        }
+        
+        if (result.length === 0) {
+          console.log('No PGs found for this broker')
         }
       } else {
-        console.error('API Error:', result)
-        toast.error(result.message || 'Failed to fetch PGs')
+        console.warn('Unexpected response format:', result)
+        setPgs([])
       }
     } catch (error) {
       console.error('Error fetching PGs:', error)
       console.error('Error details:', {
         message: error.message,
-        stack: error.stack
+        stack: error.stack,
+        name: error.name
       })
-      toast.error('Failed to fetch PGs: ' + (error.message || 'Unknown error'))
+      // Only show error if it's not a network error that might be temporary
+      if (error.message && !error.message.includes('Failed to fetch')) {
+        toast.error('Error fetching PGs: ' + error.message)
+      } else {
+        toast.error('Failed to fetch PGs. Please check your connection and try again.')
+      }
+      setPgs([])
     } finally {
       setLoading(false)
     }
@@ -94,17 +99,18 @@ const MyPGs = () => {
           }
         })
 
-        const result = await response.json()
-
-        if (result.success) {
-          toast.success('PG deleted successfully')
-          fetchMyPGs() // Refresh list
-        } else {
-          toast.error(result.message || 'Failed to delete PG')
+        if (!response.ok) {
+          const errorText = await response.text()
+          throw new Error(errorText || 'Failed to delete PG')
         }
+
+        // Spring Boot returns plain string: "PG deleted successfully"
+        const result = await response.text()
+        toast.success(result || 'PG deleted successfully')
+        fetchMyPGs() // Refresh list
       } catch (error) {
         console.error('Error deleting PG:', error)
-        toast.error('Failed to delete PG')
+        toast.error(error.message || 'Failed to delete PG')
       }
     }
   }
@@ -188,10 +194,10 @@ const MyPGs = () => {
             {pgs.map((pg) => (
               <div key={pg._id || pg.id} className="bg-white rounded-lg shadow-md overflow-hidden">
                 <div className="relative h-48 bg-gray-200">
-                  {pg.images && pg.images.length > 0 ? (
+                  {pg.imageUrls && pg.imageUrls.length > 0 ? (
                     <img
-                      src={pg.images[0]}
-                      alt={pg.title}
+                      src={pg.imageUrls[0]}
+                      alt={pg.name || pg.title}
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -206,9 +212,10 @@ const MyPGs = () => {
                   </div>
                 </div>
                 <div className="p-4">
-                  <h3 className="text-xl font-semibold mb-2">{pg.title}</h3>
-                  <p className="text-gray-600 mb-2">{pg.location}</p>
-                  <p className="text-lg font-bold text-primary-600 mb-2">₹{pg.price}/month</p>
+                  <h3 className="text-xl font-semibold mb-2">{pg.name || pg.title}</h3>
+                  <p className="text-gray-600 mb-2">{pg.address || pg.location}</p>
+                  <p className="text-gray-500 text-sm mb-2">{pg.city}</p>
+                  <p className="text-lg font-bold text-primary-600 mb-2">₹{pg.rent || pg.price}/month</p>
                   
                   {/* Dates */}
                   <div className="text-sm text-gray-500 mb-3 space-y-1">

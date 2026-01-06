@@ -1,8 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useAuth } from '../../context/AuthContext'
-import { FaSearch, FaRupeeSign, FaUser, FaComments } from 'react-icons/fa'
+import { FaSearch, FaRupeeSign, FaUser, FaComments, FaPlus, FaList } from 'react-icons/fa'
 import { motion } from 'framer-motion'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
+import { API_BASE_URL } from '../../utils/constants'
+import toast from 'react-hot-toast'
+
 
 const Marketplace = () => {
   const { user } = useAuth()
@@ -13,36 +16,59 @@ const Marketplace = () => {
   const [searchTerm, setSearchTerm] = useState('')
   const [category, setCategory] = useState('')
 
-  const categories = ['Books', 'Electronics', 'Furniture', 'Clothing', 'Other']
+  const categories = ['books', 'electronics', 'furniture', 'clothing', 'other']
 
   useEffect(() => {
-    // TODO: Replace with actual API call
-    const mockItems = [
-      {
-        id: '1',
-        title: 'Engineering Mathematics Book',
-        description: 'First year engineering mathematics book, good condition',
-        price: 300,
-        category: 'Books',
-        seller: { name: 'John Doe', id: 'seller1' },
-        images: [],
-        city: 'Nadiad'
-      },
-      {
-        id: '2',
-        title: 'Laptop Stand',
-        description: 'Adjustable laptop stand, barely used',
-        price: 500,
-        category: 'Electronics',
-        seller: { name: 'Jane Smith', id: 'seller2' },
-        images: [],
-        city: 'Nadiad'
+    const fetchItems = async () => {
+      try {
+        setLoading(true)
+        const params = new URLSearchParams({
+          city: user?.city || '',
+          status: 'available'
+        })
+        
+        const response = await fetch(`${API_BASE_URL}/item?${params.toString()}`)
+        const result = await response.json()
+        
+        if (result.success) {
+          const mappedItems = (result.items || []).map(item => ({
+            id: item._id || item.id,
+            title: item.title,
+            description: item.description,
+            price: item.price,
+            category: item.category,
+            condition: item.condition,
+            images: item.images || [],
+            seller: item.seller ? {
+              id: item.seller._id || item.seller.id,
+              name: item.seller.name
+            } : { id: '', name: 'Unknown' },
+            city: item.city,
+            negotiable: item.negotiable
+          }))
+          setItems(mappedItems)
+          setFilteredItems(mappedItems)
+        } else {
+          toast.error(result.message || 'Failed to fetch items')
+          setItems([])
+          setFilteredItems([])
+        }
+      } catch (error) {
+        console.error('Error fetching items:', error)
+        toast.error('Failed to fetch items')
+        setItems([])
+        setFilteredItems([])
+      } finally {
+        setLoading(false)
       }
-    ]
-    setItems(mockItems)
-    setFilteredItems(mockItems)
-    setLoading(false)
-  }, [])
+    }
+    
+    if (user?.city) {
+      fetchItems()
+    } else {
+      setLoading(false)
+    }
+  }, [user?.city])
 
   useEffect(() => {
     let filtered = [...items]
@@ -55,14 +81,29 @@ const Marketplace = () => {
     }
 
     if (category) {
-      filtered = filtered.filter(item => item.category === category)
+      filtered = filtered.filter(item => item.category.toLowerCase() === category.toLowerCase())
     }
 
     setFilteredItems(filtered)
   }, [items, searchTerm, category])
 
-  const handleContact = (sellerId, itemId) => {
-    navigate(`/chat?user=${sellerId}&item=${itemId}&type=marketplace`)
+  const handleContact = (item) => {
+    if (!user) {
+      toast.error('Please login to contact seller')
+      navigate('/login')
+      return
+    }
+    
+    const sellerId = item.seller?._id || item.seller?.id || item.sellerId
+    const itemId = item._id || item.id
+    
+    if (!sellerId) {
+      toast.error('Seller information not available')
+      return
+    }
+    
+    console.log('💬 Contacting seller:', { sellerId, itemId })
+    navigate(`/chat?user=${sellerId}&property=${itemId}&type=item`)
   }
 
   if (loading) {
@@ -77,8 +118,28 @@ const Marketplace = () => {
     <div className="min-h-screen bg-gray-50 py-8">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">Marketplace</h1>
-          <p className="text-gray-600">Buy and sell items with fellow students</p>
+          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900 mb-2">Marketplace</h1>
+              <p className="text-gray-600">Buy and sell items with fellow students</p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+              <Link
+                to="/student/my-items"
+                className="bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700 transition flex items-center justify-center space-x-2"
+              >
+                <FaList />
+                <span>My Items</span>
+              </Link>
+              <Link
+                to="/student/add-item"
+                className="bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700 transition flex items-center justify-center space-x-2"
+              >
+                <FaPlus />
+                <span>Add Item</span>
+              </Link>
+            </div>
+          </div>
         </div>
 
         <div className="bg-white rounded-lg shadow-md p-4 mb-6">
@@ -136,9 +197,14 @@ const Marketplace = () => {
                 </div>
                 <div className="p-4">
                   <div className="mb-2">
-                    <span className="bg-primary-100 text-primary-800 text-xs px-2 py-1 rounded">
+                    <span className="bg-primary-100 text-primary-800 text-xs px-2 py-1 rounded capitalize">
                       {item.category}
                     </span>
+                    {item.condition && (
+                      <span className="ml-2 bg-gray-100 text-gray-800 text-xs px-2 py-1 rounded capitalize">
+                        {item.condition}
+                      </span>
+                    )}
                   </div>
                   <h3 className="text-xl font-semibold mb-2">{item.title}</h3>
                   <p className="text-gray-600 text-sm mb-3 line-clamp-2">{item.description}</p>
@@ -153,8 +219,9 @@ const Marketplace = () => {
                     </div>
                   </div>
                   <button
-                    onClick={() => handleContact(item.seller.id, item.id)}
-                    className="w-full bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700 transition flex items-center justify-center space-x-2"
+                    onClick={() => handleContact(item)}
+                    className="w-full bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700 transition flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={!item.seller?._id && !item.seller?.id}
                   >
                     <FaComments />
                     <span>Contact Seller</span>
@@ -165,7 +232,14 @@ const Marketplace = () => {
           </div>
         ) : (
           <div className="bg-white rounded-lg shadow-md p-12 text-center">
-            <p className="text-gray-600 text-lg">No items found</p>
+            <p className="text-gray-600 text-lg mb-4">No items found</p>
+            <Link
+              to="/student/add-item"
+              className="inline-block bg-primary-600 text-white px-6 py-2 rounded-lg hover:bg-primary-700 transition flex items-center space-x-2 mx-auto"
+            >
+              <FaPlus />
+              <span>Post Your First Item</span>
+            </Link>
           </div>
         )}
       </div>

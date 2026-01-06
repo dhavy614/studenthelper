@@ -16,6 +16,9 @@ import HostelList from './pages/Student/HostelList'
 import Marketplace from './pages/Student/Marketplace'
 import PGDetails from './pages/Student/PGDetails'
 import HostelDetails from './pages/Student/HostelDetails'
+import AddItem from './pages/Student/AddItem'
+import MyItems from './pages/Student/MyItems'
+import EditItem from './pages/Student/EditItem'
 
 // Broker Pages
 import BrokerDashboard from './pages/Broker/BrokerDashboard'
@@ -93,6 +96,30 @@ function App() {
                 element={
                   <ProtectedRoute allowedRoles={['student']}>
                     <HostelDetails />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/student/add-item"
+                element={
+                  <ProtectedRoute allowedRoles={['student']}>
+                    <AddItem />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/student/my-items"
+                element={
+                  <ProtectedRoute allowedRoles={['student']}>
+                    <MyItems />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/student/edit-item/:id"
+                element={
+                  <ProtectedRoute allowedRoles={['student']}>
+                    <EditItem />
                   </ProtectedRoute>
                 }
               />

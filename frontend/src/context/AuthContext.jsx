@@ -17,17 +17,55 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    // Check for stored user data
+    // Check for stored user data and validate token
     const storedUser = localStorage.getItem('user')
-    if (storedUser) {
+    const storedToken = localStorage.getItem('token')
+    
+    if (storedUser && storedToken) {
       try {
-        setUser(JSON.parse(storedUser))
+        const user = JSON.parse(storedUser)
+        setUser(user)
+        
+        // Verify token is still valid by calling /api/auth/me
+        verifyToken(storedToken)
       } catch (error) {
+        console.error('Error loading user:', error)
         localStorage.removeItem('user')
+        localStorage.removeItem('token')
       }
     }
     setLoading(false)
   }, [])
+
+  const verifyToken = async (token) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/me`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${token.trim()}`
+        }
+      })
+      
+      if (!response.ok) {
+        // Token is invalid, clear storage
+        localStorage.removeItem('user')
+        localStorage.removeItem('token')
+        setUser(null)
+      } else {
+        const data = await response.json()
+        if (data.success && data.data) {
+          // Update user data
+          setUser(data.data)
+          localStorage.setItem('user', JSON.stringify(data.data))
+        }
+      }
+    } catch (error) {
+      console.error('Token verification failed:', error)
+      localStorage.removeItem('user')
+      localStorage.removeItem('token')
+      setUser(null)
+    }
+  }
 
   const login = async (email, password) => {
     try {
@@ -46,15 +84,18 @@ export const AuthProvider = ({ children }) => {
         throw new Error(data.message || 'Login failed')
       }
 
-      if (data.success) {
-        // Store token and user data
-        localStorage.setItem('token', data.token)
+      if (data.success && data.token && data.user) {
+        // Store token and user data - trim token to remove any whitespace
+        const token = data.token.trim()
+        localStorage.setItem('token', token)
         setUser(data.user)
         localStorage.setItem('user', JSON.stringify(data.user))
+        console.log('✅ Login successful, token stored:', token.substring(0, 20) + '...')
         toast.success('Login successful!')
         return { success: true }
       } else {
-        throw new Error(data.message || 'Login failed')
+        console.error('❌ Login response missing token or user:', data)
+        throw new Error(data.message || 'Login failed - invalid response')
       }
     } catch (error) {
       console.error('Login error:', error)

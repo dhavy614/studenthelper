@@ -46,5 +46,20 @@ export const uploadMedia = upload.fields([
   { name: 'videos', maxCount: 5 }
 ])
 
+// For hostel room type images
+export const uploadHostelMedia = upload.fields([
+  { name: 'images', maxCount: 10 },
+  { name: 'videos', maxCount: 5 },
+  { name: 'roomType_single', maxCount: 5 },
+  { name: 'roomType_double', maxCount: 5 },
+  { name: 'roomType_triple', maxCount: 5 },
+  { name: 'roomType_quad', maxCount: 5 }
+])
+
+// For marketplace items (only images)
+export const uploadItemMedia = upload.fields([
+  { name: 'images', maxCount: 10 }
+])
+
 export default upload
 

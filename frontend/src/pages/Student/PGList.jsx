@@ -36,10 +36,19 @@ const PGList = () => {
       try {
         setLoading(true)
         
+        // Get user's college location for distance calculation
+        const userData = JSON.parse(localStorage.getItem('user') || '{}')
+        const collegeLocation = userData.collegeLocation?.coordinates
+        
         // Build query parameters
         const params = new URLSearchParams({
           city: user.city
         })
+        
+        // Add college location if available for distance calculation
+        if (collegeLocation && collegeLocation.lat && collegeLocation.lng) {
+          params.append('collegeLocation', JSON.stringify(collegeLocation))
+        }
 
         // Add filters to query if they exist
         if (filters.minPrice) params.append('minPrice', filters.minPrice)
@@ -54,38 +63,40 @@ const PGList = () => {
         if (filters.maxDistance) params.append('maxDistance', filters.maxDistance)
         if (searchTerm) params.append('search', searchTerm)
 
-        // Call API to fetch PGs
-        const response = await fetch(`${API_BASE_URL}/pg?${params.toString()}`)
+        // Call Spring Boot API to fetch PGs by city
+        const response = await fetch(`${API_BASE_URL}/pg/city/${encodeURIComponent(user.city)}`)
+        
+        if (!response.ok) {
+          throw new Error(`Failed to fetch PGs: ${response.status}`)
+        }
+        
         const result = await response.json()
 
-        if (result.success) {
+        // Spring Boot returns array directly
+        if (Array.isArray(result)) {
           // Map backend data to frontend format
-          const mappedPGs = result.pgs.map(pg => ({
-            id: pg._id || pg.id,
-            title: pg.title,
-            location: pg.location,
+          const mappedPGs = result.map(pg => ({
+            id: pg.id,
+            title: pg.name,
+            location: pg.address,
             city: pg.city,
-            price: pg.price,
-            bedrooms: pg.bedrooms,
-            bathrooms: pg.bathrooms,
-            sharingType: pg.sharingType,
-            ac: pg.ac,
-            furnished: pg.furnished,
+            price: pg.rent,
+            ac: pg.hasAc,
+            furnished: pg.isFurnished,
             ownerOnFirstFloor: pg.ownerOnFirstFloor,
-            foodAvailable: pg.foodAvailable,
-            parking: pg.parking,
-            distanceToCollege: pg.distanceToCollege || 0,
-            images: pg.images || [],
-            videos: pg.videos || [],
-            coordinates: pg.coordinates,
-            collegeName: pg.collegeName,
+            foodAvailable: pg.hasMess,
+            parking: pg.hasParking,
+            images: pg.imageUrls || [],
+            coordinates: { lat: pg.latitude, lng: pg.longitude },
+            description: pg.description,
+            depositAmount: pg.depositAmount,
             ...pg // Include all other fields
           }))
           
           setPgs(mappedPGs)
-          setFilteredPGs(mappedPGs) // Set both - filtering is done by API
+          setFilteredPGs(mappedPGs)
         } else {
-          toast.error(result.message || 'Failed to fetch PGs')
+          console.warn('Unexpected response format:', result)
           setPgs([])
           setFilteredPGs([])
         }

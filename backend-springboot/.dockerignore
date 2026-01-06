@@ -1,0 +1,13 @@
+BOOT-INF/
+target/
+.git/
+.gitignore
+*.md
+*.log
+.env
+.env.local
+node_modules/
+.DS_Store
+.vscode/
+.idea/
+*.iml

@@ -14,6 +14,7 @@
 import PG from '../models/PG.js'
 import { uploadImages, uploadVideos } from '../middleware/upload.js'
 import cloudinary from '../config/cloudinary.js'
+import { calculateRoadDistance } from '../utils/distance.js'
 
 // Verify Cloudinary config at import time
 if (!cloudinary.config().api_key) {
@@ -51,8 +52,9 @@ export const getAllPGs = async (req, res) => {
       search
     } = req.query
 
-    // Build filter object (start with active PGs only)
+    // Build filter object
     // Show available and onRent PGs to students, but hide sold ones
+    // Only show active PGs (not soft-deleted)
     const filter = { 
       isActive: true,
       status: { $in: ['available', 'onRent'] } // Only show available and onRent PGs to students
@@ -99,7 +101,38 @@ export const getAllPGs = async (req, res) => {
 
     // Find PGs matching the filter
     // sort by newest first (createdAt: -1 means descending)
-    const pgs = await PG.find(filter).sort({ createdAt: -1 })
+    let pgs = await PG.find(filter).sort({ createdAt: -1 })
+
+    // If student is viewing and has college location, calculate distances
+    // Note: This requires student's college location from user profile
+    // For now, we'll calculate if collegeName is provided in query
+    if (req.query.collegeLocation) {
+      try {
+        const collegeLocation = JSON.parse(req.query.collegeLocation)
+        if (collegeLocation.lat && collegeLocation.lng) {
+          console.log('📏 Calculating distances from college location')
+          // Calculate distance for each PG
+          const pgsWithDistance = await Promise.all(
+            pgs.map(async (pg) => {
+              if (pg.coordinates && pg.coordinates.lat && pg.coordinates.lng) {
+                const distanceResult = await calculateRoadDistance(
+                  collegeLocation,
+                  pg.coordinates
+                )
+                // Update distance in the document (don't save, just for response)
+                pg.distanceToCollege = distanceResult.distance
+                pg.estimatedTravelTime = distanceResult.duration || null
+              }
+              return pg
+            })
+          )
+          pgs = pgsWithDistance
+        }
+      } catch (error) {
+        console.error('Error calculating distances:', error)
+        // Continue without distance calculation
+      }
+    }
 
     // Send response
     res.json({
@@ -143,6 +176,25 @@ export const getPGById = async (req, res) => {
         success: false,
         message: 'PG not found'
       })
+    }
+
+    // Calculate distance if college location is provided
+    if (req.query.collegeLocation) {
+      try {
+        const collegeLocation = JSON.parse(req.query.collegeLocation)
+        if (collegeLocation.lat && collegeLocation.lng && pg.coordinates) {
+          const distanceResult = await calculateRoadDistance(
+            collegeLocation,
+            pg.coordinates
+          )
+          pg.distanceToCollege = distanceResult.distance
+          pg.estimatedTravelTime = distanceResult.duration || null
+          pg.distanceMethod = distanceResult.method
+        }
+      } catch (error) {
+        console.error('Error calculating distance:', error)
+        // Continue without distance
+      }
     }
 
     res.json({
@@ -250,6 +302,43 @@ export const createPG = async (req, res) => {
       }
     }
 
+    // Parse coordinates from FormData
+    let coordinates = null
+    if (req.body.coordinates) {
+      // If coordinates is a string, parse it
+      if (typeof req.body.coordinates === 'string') {
+        try {
+          coordinates = JSON.parse(req.body.coordinates)
+        } catch (e) {
+          coordinates = req.body.coordinates
+        }
+      } else {
+        coordinates = req.body.coordinates
+      }
+    } else if (req.body['coordinates[lat]'] && req.body['coordinates[lng]']) {
+      // Handle FormData format: coordinates[lat] and coordinates[lng]
+      coordinates = {
+        lat: parseFloat(req.body['coordinates[lat]']),
+        lng: parseFloat(req.body['coordinates[lng]'])
+      }
+    }
+
+    // Validate coordinates are provided
+    if (!coordinates || !coordinates.lat || !coordinates.lng) {
+      return res.status(400).json({
+        success: false,
+        message: 'PG location coordinates are required. Please mark location on map.'
+      })
+    }
+
+    // Normalize enum values to lowercase and validate
+    let preferredTenant = ''
+    if (req.body.preferredTenant) {
+      const normalized = req.body.preferredTenant.toLowerCase().trim()
+      const validValues = ['student', 'working', 'both', '']
+      preferredTenant = validValues.includes(normalized) ? normalized : ''
+    }
+
     // Create PG with broker set to current user
     const pgData = {
       ...req.body,
@@ -257,9 +346,18 @@ export const createPG = async (req, res) => {
       images: imageUrls,
       videos: videoUrls,
       status: 'available', // Default status
+      preferredTenant: preferredTenant, // Use normalized value
+      coordinates: {
+        lat: parseFloat(coordinates.lat),
+        lng: parseFloat(coordinates.lng)
+      },
       // Parse dates if provided as strings
       availabilityDate: req.body.availabilityDate ? new Date(req.body.availabilityDate) : new Date()
     }
+
+    // Remove FormData coordinate fields if they exist
+    delete pgData['coordinates[lat]']
+    delete pgData['coordinates[lng]']
 
     const pg = await PG.create(pgData)
 
@@ -336,11 +434,24 @@ export const updatePG = async (req, res) => {
       }
     }
 
+    // Normalize preferredTenant if provided
+    let preferredTenant = undefined
+    if (req.body.preferredTenant !== undefined) {
+      const normalized = req.body.preferredTenant ? req.body.preferredTenant.toLowerCase().trim() : ''
+      const validValues = ['student', 'working', 'both', '']
+      preferredTenant = validValues.includes(normalized) ? normalized : ''
+    }
+
     // Prepare update data
     const updateData = {
       ...req.body,
       images: imageUrls,
       videos: videoUrls
+    }
+    
+    // Override preferredTenant with normalized value if it was provided
+    if (preferredTenant !== undefined) {
+      updateData.preferredTenant = preferredTenant
     }
 
     // Handle date parsing
@@ -503,8 +614,7 @@ export const deletePG = async (req, res) => {
       })
     }
 
-    // Soft delete (set isActive to false instead of actually deleting)
-    pg.isActive = false
+    // Hard delete (actually delete from database)
     await pg.save()
 
     res.json({
@@ -529,21 +639,32 @@ export const deletePG = async (req, res) => {
  */
 export const getMyPGs = async (req, res) => {
   try {
-    // Get all PGs created by current user
+    console.log('📋 Fetching PGs for broker:', req.userId)
+    
+    // Get all PGs created by current user (including all statuses and even soft-deleted ones)
+    // This allows brokers to see all their PGs, including deleted ones
     const pgs = await PG.find({ broker: req.userId })
+      .populate('broker', 'name email phoneNumber')
       .sort({ createdAt: -1 })
+
+    console.log(`✅ Found ${pgs.length} PG(s) for broker ${req.userId}`)
 
     res.json({
       success: true,
       count: pgs.length,
-      pgs
+      pgs: pgs || [] // Ensure it's always an array
     })
   } catch (error) {
-    console.error('Error fetching my PGs:', error)
+    console.error('❌ Error fetching my PGs:', error)
+    console.error('Error details:', {
+      message: error.message,
+      stack: error.stack,
+      userId: req.userId
+    })
     res.status(500).json({
       success: false,
       message: 'Error fetching your PGs',
-      error: error.message
+      error: process.env.NODE_ENV === 'development' ? error.message : undefined
     })
   }
 }
